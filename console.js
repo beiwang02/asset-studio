@@ -181,19 +181,39 @@ function detailView() {
 }
 function activityPage() { return `<div class="page-heading"><div><h2>同步记录</h2><p>当前会话内的读取与写入记录。</p></div></div><div class="card activity-card" style="padding:25px 28px">${activityView(50)}</div>`; }
 function compatibleRepos() { const ids=new Set((S.projectCandidates||[]).map(r=>`${r.owner}/${r.repo}`.toLowerCase())); const current=S.repo.owner&&S.repo.repo?`${S.repo.owner}/${S.repo.repo}`.toLowerCase():''; if(current)ids.add(current); const repos=S.repos.filter(r=>ids.has(`${r.owner.login}/${r.name}`.toLowerCase())); if(current&&!repos.some(r=>`${r.owner.login}/${r.name}`.toLowerCase()===current))repos.unshift({owner:{login:S.repo.owner},name:S.repo.repo,default_branch:S.repo.branch||'main'}); return repos; }
-async function refreshRepositoryChoicesC() {
+async function refreshRepositoryChoicesC(manual=false) {
+  if(S.repositoryListBusy)return;
   const auth=S.auth, client=currentClient(), epoch=repositoryEpoch;
+  S.repositoryListBusy=true;
+  const button=$c('[data-action="read-repositories"]');
+  if(button){button.disabled=true;button.textContent='正在获取…';}
   try {
     const repos=await client.listRepos();
     if(S.auth!==auth||currentClient()!==client||repositoryEpoch!==epoch)return;
-    const candidates=await client.findProjectRepositories(repos);
-    if(S.auth!==auth||currentClient()!==client||repositoryEpoch!==epoch)return;
-    // Commit the discovery together; a failed scan keeps existing choices and connection.
-    S.repos=repos; S.projectCandidates=candidates;
-    if(S.view==='settings')renderC();
-  } catch { /* Discovery is optional: preserve the current repository and cached choices. */ }
+    S.repos=repos;
+    if(!manual) {
+      const candidates=await client.findProjectRepositories(repos);
+      if(S.auth!==auth||currentClient()!==client||repositoryEpoch!==epoch)return;
+      S.projectCandidates=candidates;
+    }
+    S.repositoryListError='';
+    if(manual)S.showAllRepositories=true;
+    if(S.view==='settings') {
+      const form=$c('#repoForm'), draft=form?Object.fromEntries(new FormData(form)):null;
+      renderC();
+      if(draft)for(const [key,value] of Object.entries(draft)){const input=$c('#repoForm')?.elements[key];if(input)input.value=value;}
+    }
+    if(manual)notify(repos.length?`已获取 ${repos.length} 个仓库，请选择后读取`:'当前账号没有可访问的仓库');
+  } catch(error) {
+    S.repositoryListError=error.message||'仓库列表获取失败';
+    if(manual)notify(S.repositoryListError,'error');
+  } finally {
+    S.repositoryListBusy=false;
+    const button=$c('[data-action="read-repositories"]');
+    if(button){button.disabled=false;button.textContent='↻ 手动获取仓库';}
+  }
 }
-function settingsPage() { return `<div class="page-heading"><div><p>仓库选择仅保存在当前浏览器。</p></div><div class="heading-actions"><span class="connection-badge"><i class="status-dot"></i>${S.connected?'已读取':'未读取'}</span></div></div><div class="settings-grid"><div class="card settings-card"><h3>GitHub 仓库</h3><p>登录后会自动检测你有权限访问的图床仓库；你可以从这里选择已有仓库，也可以创建公开仓库。</p>${compatibleRepos().length?`<div class="repo-quick-list">${compatibleRepos().slice(0,8).map(r=>`<button type="button" class="repo-quick ${S.repo.repo===r.name?'active':''}" data-action="use-repo" data-owner="${escC(r.owner.login)}" data-repo="${escC(r.name)}" data-branch="${escC(r.default_branch||'main')}">${escC(r.owner.login)}/${escC(r.name)}</button>`).join('')}</div>`:''}<button type="button" class="btn btn-sm" data-action="create-repo">＋ 在当前账号创建仓库</button>${S.repo.repo?'<button type="button" class="btn btn-sm" data-action="rename-repo">改名</button><button type="button" class="btn btn-sm btn-danger" data-action="delete-repo">删除仓库</button>':''}<form id="repoForm"><div class="form-grid"><div class="form-field"><label>仓库用户名</label><input name="owner" value="${escC(S.repo.owner||S.auth?.login||'')}" placeholder="GitHub 用户名" required></div><div class="form-field"><label>仓库名称</label><input name="repo" value="${escC(S.repo.repo)}" placeholder="仓库名称" required></div><div class="form-field"><label>分支名称</label><input name="branch" value="${escC(S.repo.branch||'main')}" placeholder="main"></div><div class="form-field"><label>图片目录</label><input name="assetsPath" value="${escC(S.repo.assetsPath||'assets')}" placeholder="assets"></div></div><div class="settings-actions"><button type="button" class="btn" data-action="logout">退出 GitHub</button><button type="submit" class="btn btn-primary">保存并读取仓库</button></div></form></div><div class="card settings-card"><h3>登录身份</h3><p>当前 GitHub 登录身份与授权信息。</p><div class="account-panel"><div class="user-avatar" data-account-avatar>${escC((S.auth?.login||'G').slice(0,1).toUpperCase())}</div><div><b data-account-name>${escC(S.auth?.login||'GitHub 用户')}</b><small>GitHub OAuth 会话</small></div></div><div class="info-list"><div class="info-row"><span>当前资源仓库</span><b>${escC(S.repo.owner&&S.repo.repo?`${S.repo.owner}/${S.repo.repo}`:'未配置')}</b></div>${S.repo.owner&&S.repo.repo?`<button type="button" class="btn btn-sm" data-action="open-repo">打开图片资源仓库 ↗</button>`:''}<div class="info-row"><span>分支</span><b>${escC(S.repo.branch||'main')}</b></div><div class="info-row"><span>图片目录</span><b>${escC(S.repo.assetsPath||'assets')}</b></div><div class="info-row"><span>授权方式</span><b style="color:#4aac7f">GitHub OAuth</b></div></div><div class="security-note">授权凭据仅保存在服务器内存中；退出登录或服务重启后需重新登录。</div></div></div>`; }
+function settingsPage() { return `<div class="page-heading"><div><p>仓库选择仅保存在当前浏览器。</p></div><div class="heading-actions"><span class="connection-badge"><i class="status-dot"></i>${S.connected?'已读取':'未读取'}</span></div></div><div class="settings-grid"><div class="card settings-card"><h3>GitHub 仓库</h3><p>登录后会自动检测你有权限访问的图床仓库；你可以从这里选择已有仓库，也可以创建公开仓库。</p>${compatibleRepos().length?`<div class="repo-quick-list">${compatibleRepos().slice(0,8).map(r=>`<button type="button" class="repo-quick ${S.repo.repo===r.name?'active':''}" data-action="use-repo" data-owner="${escC(r.owner.login)}" data-repo="${escC(r.name)}" data-branch="${escC(r.default_branch||'main')}">${escC(r.owner.login)}/${escC(r.name)}</button>`).join('')}</div>`:''}<button type="button" class="btn btn-sm" data-action="read-repositories" ${S.repositoryListBusy?'disabled':''}>${S.repositoryListBusy?'正在获取…':'↻ 手动获取仓库'}</button>${S.showAllRepositories?`<div class="form-field"><label>当前账号可访问的仓库</label><select data-action="manual-repository" aria-label="选择仓库"><option value="">选择已有仓库</option>${S.repos.map((r,i)=>`<option value="${i}">${escC(r.owner.login)}/${escC(r.name)}</option>`).join('')}</select><p class="field-help">不依赖图床结构识别；选择后点击“保存并读取仓库”。</p></div>`:''}<button type="button" class="btn btn-sm" data-action="create-repo">＋ 在当前账号创建仓库</button>${S.repo.repo?'<button type="button" class="btn btn-sm" data-action="rename-repo">改名</button><button type="button" class="btn btn-sm btn-danger" data-action="delete-repo">删除仓库</button>':''}<form id="repoForm"><div class="form-grid"><div class="form-field"><label>仓库用户名</label><input name="owner" value="${escC(S.repo.owner||S.auth?.login||'')}" placeholder="GitHub 用户名" required></div><div class="form-field"><label>仓库名称</label><input name="repo" value="${escC(S.repo.repo)}" placeholder="仓库名称" required></div><div class="form-field"><label>分支名称</label><input name="branch" value="${escC(S.repo.branch||'main')}" placeholder="main"></div><div class="form-field"><label>图片目录</label><input name="assetsPath" value="${escC(S.repo.assetsPath||'assets')}" placeholder="assets"></div></div><div class="settings-actions"><button type="button" class="btn" data-action="logout">退出 GitHub</button><button type="submit" class="btn btn-primary">保存并读取仓库</button></div></form></div><div class="card settings-card"><h3>登录身份</h3><p>当前 GitHub 登录身份与授权信息。</p><div class="account-panel"><div class="user-avatar" data-account-avatar>${escC((S.auth?.login||'G').slice(0,1).toUpperCase())}</div><div><b data-account-name>${escC(S.auth?.login||'GitHub 用户')}</b><small>GitHub OAuth 会话</small></div></div><div class="info-list"><div class="info-row"><span>当前资源仓库</span><b>${escC(S.repo.owner&&S.repo.repo?`${S.repo.owner}/${S.repo.repo}`:'未配置')}</b></div>${S.repo.owner&&S.repo.repo?`<button type="button" class="btn btn-sm" data-action="open-repo">打开图片资源仓库 ↗</button>`:''}<div class="info-row"><span>分支</span><b>${escC(S.repo.branch||'main')}</b></div><div class="info-row"><span>图片目录</span><b>${escC(S.repo.assetsPath||'assets')}</b></div><div class="info-row"><span>授权方式</span><b style="color:#4aac7f">GitHub OAuth</b></div></div><div class="security-note">授权凭据仅保存在服务器内存中；退出登录或服务重启后需重新登录。</div></div></div>`; }
 async function loadAdminPolicy() { if (!S.isAdmin) return; try { const response=await fetch('/api/admin/policy',{credentials:'include'}); if(response.ok){ const data=await response.json(); S.allowAll=Boolean(data.allowAll); S.allowedUsers=Array.isArray(data.allowed)?data.allowed:[]; } } catch { /* policy panel can show defaults */ } }
 async function saveAdminPolicy(form) { const data=new FormData(form), allowed=String(data.get('allowed')||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean); const response=await fetch('/api/admin/policy',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json','X-CSRF-Token':S.csrf},body:JSON.stringify({allowAll:data.get('allowAll')==='on',allowed})}); const result=await response.json().catch(()=>({})); if(!response.ok) throw new Error(result.message||'访问策略保存失败'); S.allowAll=Boolean(result.allowAll); S.allowedUsers=result.allowed||[]; renderC(); notify('访问策略已保存'); }
 function adminPage() {
@@ -214,9 +234,11 @@ function renderC() {
   applyAppearance();
   restoreSubmissionC();
 }
-function openC(html) { resetLibraryPickerC(false); disposeImageSaveC(); closeSortMenus(); $c('#modalRoot').innerHTML=`<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal">${html}</div></div>`; }
+let modalOriginClientC=null, modalLibraryC=null, modalEditingLibraryC=null;
+function openC(html) { modalOriginClientC=currentClient(); modalLibraryC=S.libraries.find(x=>x.id===S.selectedLibrary);modalEditingLibraryC=S.libraries.find(x=>x.id===S.editingLibrary); resetLibraryPickerC(false); disposeImageSaveC(); closeSortMenus(); $c('#modalRoot').innerHTML=`<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal">${html}</div></div>`; }
 function closeC() { resetLibraryPickerC(true); disposeImageSaveC(); closeSortMenus(); S.modalConfirm=null; if($c('#groupCreateForm')&&S.uploadDraft){const draft=S.uploadDraft;S.uploadDraft=null;uploadModal(draft);return;} S.uploadDraft=null; $c('#modalRoot').innerHTML=''; }
-function confirmC(title,message,run,label='永久删除') { S.modalConfirm=run; openC(`<div class="modal-head"><div><h2>${escC(title)}</h2><p>${escC(message)}</p></div><button class="modal-close" data-action="close-modal">×</button></div><div class="modal-body"><p class="field-help">此操作不可恢复，请确认后继续。</p></div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">取消</button><button type="button" class="btn btn-danger" data-action="confirm-exec">${escC(label)}</button></div>`); }
+function queuedConfirmationC(title,message,run,label='永久删除',key=''){const marker=()=>{};marker.backgroundTask=run;marker.taskKey=key;confirmC(title,message,marker,label);}
+function confirmC(title,message,run,label='永久删除') { S.modalConfirm=run; S.modalTaskTitle=title; openC(`<div class="modal-head"><div><h2>${escC(title)}</h2><p>${escC(message)}</p></div><button class="modal-close" data-action="close-modal">×</button></div><div class="modal-body"><p class="field-help">此操作不可恢复，请确认后继续。</p></div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">取消</button><button type="button" class="btn btn-danger" data-action="confirm-exec">${escC(label)}</button></div>`); }
 function confirmRepositoryDeletion() {
   const fullName=`${S.repo.owner}/${S.repo.repo}`, client=currentClient();
   confirmC('永久删除仓库',`此操作将删除 ${fullName} 及其中全部内容。`,async()=>{
@@ -438,7 +460,7 @@ function syncBusyC() { return GitHubClient.writing || pendingSubmission || !!$c(
 function syncStatusC(message='') { S.syncError=message; const dot=$c('#storageDot'); if(dot){dot.title=message||'已连接';dot.setAttribute('aria-label',message||'已连接');} }
 async function refreshRepo(background=false) {
   if(!S.connected)return;
-  if(GitHubClient.writing || (background&&syncBusyC()))return;
+  if(GitHubClient.writing || (background&&(syncBusyC()||repositoryTasksPendingC())))return;
   const client=currentClient(), epoch=repositoryEpoch;
   if(refreshFlight?.client===client){try{return await refreshFlight.promise;}catch(e){if(!background)throw e;return;}}
   const flight={client};
@@ -479,6 +501,91 @@ window.addEventListener('pageshow',()=>{syncDisposed=false;scheduleRepositorySyn
 async function refreshCommittedC() {
   try { await refreshRepo(); }
   catch(error) { throw new Error(`GitHub 操作已完成，但刷新失败，请点击刷新，不要重复提交：${error.message}`); }
+}
+// Writes are serial; the interface remains available while GitHub commits run.
+const repositoryTasksC=[];
+let repositoryTaskRunningC=false;
+function repositoryTasksPendingC(){return repositoryTaskRunningC||repositoryTasksC.length>0;}
+function taskStatusC(){
+  let status=$c('#repositoryTaskStatus');
+  if(!status){status=document.createElement('div');status.id='repositoryTaskStatus';status.className='toast';status.setAttribute('role','status');status.setAttribute('aria-live','polite');$c('#toastRoot').appendChild(status);}
+  const count=repositoryTasksC.length;
+  status.textContent=count?`后台任务 ${count} 项 · 完成后通知，请勿关闭或刷新页面`:'';
+  status.hidden=!count;
+}
+function enqueueRepositoryTaskC(title,run,key=''){
+  if(!S.auth||!S.connected)return notify('请先连接仓库','error');
+  if(pendingSubmission||S.loading)return notify('仓库正在切换，请稍候','error');
+  if(key&&repositoryTasksC.some(task=>task.key===key))return notify('相同操作已在队列中');
+  if(modalOriginClientC&&modalOriginClientC!==currentClient())return notify('仓库已变化，请重新打开操作窗口','error');
+  const task={title,run,key,client:currentClient(),account:String(S.auth.id||S.auth.login)};
+  repositoryTasksC.push(task);
+  S.uploadDraft=null;closeC();taskStatusC();notify(`${title}已加入后台队列`);
+  void drainRepositoryTasksC();
+}
+async function drainRepositoryTasksC(){
+  if(repositoryTaskRunningC)return;
+  while(repositoryTasksC.length){
+    const task=repositoryTasksC[0];repositoryTaskRunningC=true;
+    // Keep the running task in the queue for duplicate detection.
+    taskStatusC();
+    try{
+      if(String(S.auth?.id||S.auth?.login)!==task.account||currentClient()!==task.client)throw new Error('仓库或登录状态已变化，任务未执行');
+      if(refreshFlight)await refreshFlight.promise.catch(()=>{});
+      const detail=await task.run(task.client);
+      let refreshError='';
+      try{await refreshRepo();if(!S.connected)refreshError='连接已失效，请重新登录后核查';}catch(error){refreshError=error.message;}
+      notify(refreshError?`${task.title}已提交，但列表刷新失败，请手动刷新，不要重复提交：${refreshError}`:(typeof detail==='string'?detail:`${task.title}完成`),refreshError?'error':'success');
+      S.activity.unshift({title:task.title+'完成',detail:refreshError||'已提交到 GitHub',time:Date.now()});
+    }catch(error){
+      const uncertain=error.requiresRefresh||error.code==='COMMIT_OUTCOME_UNKNOWN';
+      notify(`${task.title}：${uncertain?'提交结果待确认，请刷新核查，不要直接重试':error.message||'操作失败'}`,'error');
+      S.activity.unshift({title:task.title+'未确认成功',detail:error.message||'操作失败',time:Date.now()});
+      // Dependent queued changes must not continue after a failed/unknown write.
+      if(repositoryTasksC.length>1)notify(`已停止后续 ${repositoryTasksC.length-1} 项任务，请核查后重新提交`,'error');
+      repositoryTasksC.splice(1);
+    }finally{repositoryTasksC.shift();repositoryTaskRunningC=false;taskStatusC();}
+  }
+  scheduleRepositorySyncC();
+}
+window.addEventListener('beforeunload',event=>{if(repositoryTasksPendingC()){event.preventDefault();event.returnValue='';}});
+function queueFormWriteC(form){
+  const id=form.id;
+  if(!['uploadForm','groupCreateForm','groupManageForm','assetRenameForm','libraryForm','iconForm','moveForm','bulkForm'].includes(id))return false;
+  if(modalOriginClientC!==currentClient())throw new Error('仓库已变化，请重新打开操作窗口');
+  const data=new FormData(form), value=key=>String(data.get(key)||'').trim();
+  let title,run,key;
+  if(id==='uploadForm'){
+    const file=form.elements.file.files[0],name=value('name'),group=value('group'),library=value('library');
+    if(!file||!name||!group)throw new Error('图片、名称和分组不能为空');
+    title='上传图片';key='upload:'+group+'/'+name;run=async client=>{const result=await client.upload(file,name,group,library);return `已上传“${result.name}”，并提交到 GitHub`;};
+  }else if(id==='groupCreateForm'){
+    const name=value('name');if(!name)throw new Error('分组名称不能为空');
+    const draft=S.uploadDraft;
+    if(draft)return false; // This dependent flow must finish creating its group before restoring the upload draft.
+    title='创建分组';key='group:'+name;run=async client=>{await client.createGroup(name);return `分组 ${name} 已创建`;};
+  }else if(id==='groupManageForm'){
+    const old=S.group,name=value('name');if(!name||name===old){closeC();return true;}
+    title='重命名分组';key='group:'+old;run=client=>client.renameGroup(old,name);
+  }else if(id==='assetRenameForm'){
+    const item=S.assets.find(x=>x.id===form.dataset.id),name=value('name');if(!item||!name)throw new Error('图片或名称无效');
+    title='重命名图片';key='asset:'+item.id;run=client=>client.renameAsset({...item},name);
+  }else if(id==='libraryForm'){
+    const name=value('name'),description=value('description'),input=value('path'),path=input.replace(/\.json$/i,'')+'.json',old=modalEditingLibraryC;
+    if(!name||!input)throw new Error('JSON 库名称和文件名不能为空');
+    title='保存 JSON 库';key='library:'+(old?.file||path);run=client=>old?client.saveLibrary(old.file,path,name,description):client.createLibrary(path,name,description);
+  }else if(id==='iconForm'){
+    const lib=modalLibraryC,index=Number(data.get('index')),name=value('name'),url=value('url');if(!lib)throw new Error('JSON 库不存在');
+    const file=lib.file,sha=lib.sha;title='保存图片引用';key='icon:'+file+':'+index;run=client=>client.saveIcon(file,index,name,url,sha);
+  }else if(id==='moveForm'){
+    const group=value('moveGroup'),items=(form.moveItems||[]).map(x=>({...x}));
+    if(!group||!items.length||form.moveClient!==currentClient())throw new Error('移动目标或仓库已变化，请重新选择');
+    title='移动图片分组';key='move:'+items.map(x=>x.id).sort().join(',');run=async client=>{const result=await client.moveSelected(items,group);return `已移动 ${result.moved} 张图片，跳过 ${result.skipped} 张`;};
+  }else if(id==='bulkForm'){
+    const path=value('library'),items=(form.libraryItems||[]).map(x=>({...x}));if(!path||!items.length)throw new Error('JSON 库和图片不能为空');
+    title='加入 JSON 库';key='append:'+path+':'+items.map(x=>x.id).sort().join(',');run=async client=>{const result=await client.appendToLibrary(path,items);return `已加入 JSON 库：新增 ${result.added} 张，跳过 ${result.skipped} 张`;};
+  }
+  enqueueRepositoryTaskC(title,run,key);return true;
 }
 // One UI operation owns the repository context until its refresh completes.
 let pendingSubmission = false;
@@ -523,6 +630,8 @@ async function runSubmission(scope,label,run) {
 }
 async function formSubmit(e) {
   e.preventDefault(); const form=e.target;
+  try{if(queueFormWriteC(form))return;}catch(error){notify(error.message,'error');return;}
+  if(repositoryTasksPendingC())return notify('后台任务尚未完成，暂不能更改仓库或账号设置','error');
   const labels={createRepoForm:'正在创建…',repoForm:'正在读取仓库…',uploadForm:'正在上传并提交…'};
   const finish=beginSubmission(form,labels[form.id]||'正在保存…'); if(!finish)return;
   try {
@@ -589,7 +698,7 @@ async function runBootAuthC() { if(location.protocol!=='http:'&&location.protoco
       if(S.auth===auth)void refreshRepositoryChoicesC();
     } else await autoSelectRepository();
   } } catch { /* Transient failures must not erase an existing identity or saved preferences. */ } renderC(); }
-window.addEventListener('online',()=>{void bootAuth();});
+window.addEventListener('online',()=>{if(!repositoryTasksPendingC())void bootAuth();});
 
 document.addEventListener('click', async e => {
   const target=e.target.closest('[data-action],[data-view]'); if(!target)return;
@@ -597,6 +706,8 @@ document.addEventListener('click', async e => {
   const view=target.dataset.view;
   if(view) { S.view=view; S.selected.clear(); $c('#sidebar').classList.remove('open'); renderC(); return; }
   const action=target.dataset.action;
+  if(repositoryTasksPendingC()&&['logout','use-repo','create-repo','rename-repo','delete-repo'].includes(action))return notify('后台任务尚未完成，暂不能切换仓库或退出登录','error');
+  if(action==='read-repositories'){void refreshRepositoryChoicesC(true);return;}
   if(action==='oauth-login'){
     if(S.oauthEnabled)return;
     e.preventDefault();
@@ -617,8 +728,9 @@ document.addEventListener('click', async e => {
   if(action==='page-back'){if(history.state?.ghView&&history.state.depth>0)history.back();else{S.view='overview';renderC();}return;}
   if(action==='logout'){await runSubmission(target,'正在退出…',logoutC);return;}
   if(action==='create-repo'){if(!S.auth)return notify('请先登录 GitHub','error');createRepoModal();return;}
-  if(action==='use-repo'){S.repo={owner:target.dataset.owner,repo:target.dataset.repo,branch:target.dataset.branch||'main',assetsPath:target.dataset.assetsPath||'assets'};localStorage.setItem('gh-image-repo',JSON.stringify(S.repo));renderC();return;}
+  if(action==='use-repo'){S.connected=false;S.assets=[];S.groups=[];S.libraries=[];S.repo={owner:target.dataset.owner,repo:target.dataset.repo,branch:target.dataset.branch||'main',assetsPath:target.dataset.assetsPath||'assets'};localStorage.setItem('gh-image-repo',JSON.stringify(S.repo));renderC();return;}
   if(action==='settings'){closeC();S.view='settings';renderC();return;}
+  if(action==='refresh'&&repositoryTasksPendingC())return notify('后台任务完成后会自动刷新');
   if(action==='refresh'){await runSubmission(target,'正在刷新…',async()=>{const client=currentClient(),epoch=repositoryEpoch;if(!S.connected||GitHubClient.writing)return;await refreshRepo();if(currentClient()===client&&epoch===repositoryEpoch&&!syncDisposed)notify(S.syncError||'仓库已刷新');});return;}
   if(action==='upload'){if(!S.connected)return notify('请先连接仓库','error');uploadModal();return;}
   if(action==='new-library'){if(!S.connected)return notify('请先连接你的仓库','error');libraryModal(false);return;}
@@ -630,7 +742,7 @@ document.addEventListener('click', async e => {
   if(action==='select-all'){const list=filteredAssets(); if(list.length&&list.every(x=>S.selected.has(x.id)))list.forEach(x=>S.selected.delete(x.id));else list.forEach(x=>S.selected.add(x.id));syncAssetSelectionUI(list.map(x=>x.id));target.blur();return;}
   if(action==='select-icon'){e.stopPropagation();const index=Number(target.dataset.index);S.selectedIcons.has(index)?S.selectedIcons.delete(index):S.selectedIcons.add(index);syncIconSelectionUI([index]);target.blur();return;}
   if(action==='select-all-icons'){const icons=visibleIcons();if(icons.length&&icons.every(x=>S.selectedIcons.has(x.index)))icons.forEach(x=>S.selectedIcons.delete(x.index));else icons.forEach(x=>S.selectedIcons.add(x.index));syncIconSelectionUI();target.blur();return;}
-  if(action==='delete-selected-icons'){const lib=S.libraries.find(x=>x.id===S.selectedLibrary), indexes=[...S.selectedIcons];if(!lib||!indexes.length)return;confirmC('移除图片引用',`从 ${lib.name} 中移除选中的 ${indexes.length} 条图片引用？图片文件不会删除。`,async()=>{await currentClient().removeIcons(lib.file,indexes,lib.sha);S.selectedIcons.clear();closeC();await refreshCommittedC();notify('图片引用已移除');},'移除引用');return;}
+  if(action==='delete-selected-icons'){const lib=S.libraries.find(x=>x.id===S.selectedLibrary), indexes=[...S.selectedIcons];if(!lib||!indexes.length)return;queuedConfirmationC('移除图片引用',`从 ${lib.name} 中移除选中的 ${indexes.length} 条图片引用？图片文件不会删除。`,client=>client.removeIcons(lib.file,indexes,lib.sha),'移除引用','icons:'+lib.file+':'+indexes.join(','));return;}
   if(action==='asset-select'){e.preventDefault();e.stopImmediatePropagation();const id=target.dataset.id;S.selected.has(id)?S.selected.delete(id):S.selected.add(id);syncAssetSelectionUI([id]);target.blur();return;}
   if(action==='save-original'){saveOriginalC(target);return;}
   if(action==='asset-open'){e.preventDefault();e.stopImmediatePropagation();const item=S.assets.find(x=>x.id===target.dataset.id);if(item){target.blur();assetModal(item);}return;}
@@ -643,18 +755,18 @@ document.addEventListener('click', async e => {
   if(action==='bulk-move'){moveModal();return;}
   if(action==='move-asset'){const item=S.assets.find(x=>x.id===target.dataset.id);if(item)moveModal(item);return;}
   if(action==='bulk-library'){if(!S.selected.size)return;bulkModal();return;}
-  if(action==='confirm-exec'){const run=S.modalConfirm;if(run)await runSubmission(target,'正在删除…',async()=>{await run();if(S.modalConfirm===run)S.modalConfirm=null;});return;}
+  if(action==='confirm-exec'){const run=S.modalConfirm;if(run&&run.backgroundTask){enqueueRepositoryTaskC(S.modalTaskTitle||'删除操作',run.backgroundTask,run.taskKey);return;}if(run)await runSubmission(target,'正在删除…',async()=>{await run();if(S.modalConfirm===run)S.modalConfirm=null;});return;}
   if(action==='rename-repo'){if(S.repo.repo)nameModal('repoRename','重命名 GitHub 仓库',S.repo.repo,'仓库名称会同步更新到 GitHub。');return;}
   if(action==='delete-repo'){if(S.repo.owner&&S.repo.repo)confirmRepositoryDeletion();return;}
-  if(action==='delete-library'){e.stopPropagation();const lib=S.libraries.find(x=>x.id===target.dataset.id);if(!lib)return;confirmC('永久删除 JSON 文件',`永久删除 ${lib.name}？
-文件：${lib.file}`,async()=>{await currentClient().deleteLibrary(lib.file);closeC();await refreshCommittedC();notify('JSON 文件已删除');},'永久删除');return;}
-  if(action==='delete-icon'){const lib=S.libraries.find(x=>x.id===S.selectedLibrary),index=Number(target.dataset.index);if(!lib)return;confirmC('移除图片引用',`从 ${lib.name} 中移除这个图片引用？图片文件不会删除。`,async()=>{await currentClient().removeIcons(lib.file,[index],lib.sha);closeC();await refreshCommittedC();S.view='library-detail';renderC();notify('图片引用已移除');},'移除引用');return;}
+  if(action==='delete-library'){e.stopPropagation();const lib=S.libraries.find(x=>x.id===target.dataset.id);if(!lib)return;queuedConfirmationC('永久删除 JSON 文件',`永久删除 ${lib.name}？
+文件：${lib.file}`,client=>client.deleteLibrary(lib.file),'永久删除','library:'+lib.file);return;}
+  if(action==='delete-icon'){const lib=S.libraries.find(x=>x.id===S.selectedLibrary),index=Number(target.dataset.index);if(!lib)return;queuedConfirmationC('移除图片引用',`从 ${lib.name} 中移除这个图片引用？图片文件不会删除。`,client=>client.removeIcons(lib.file,[index],lib.sha),'移除引用','icons:'+lib.file+':'+index);return;}
   if(action==='rename-asset'){const item=S.assets.find(x=>x.id===target.dataset.id);if(item){openC(`<div class="modal-head"><div><h2>重命名图片</h2><p>图片文件和相关 JSON 引用会同步更新。</p></div><button class="modal-close" data-action="close-modal">×</button></div><form id="assetRenameForm" data-id="${escC(item.id)}"><div class="modal-body"><div class="modal-field"><label>图片名称</label><input name="name" value="${escC(item.name)}" required${finePointerC()?' autofocus':''}></div></div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">取消</button><button class="btn btn-primary" type="submit">保存</button></div></form>`);}return;}
-  if(action==='delete-asset'){const item=S.assets.find(x=>x.id===target.dataset.id);if(!item)return;confirmC('永久删除图片',`永久删除 ${item.name}？相关 JSON 引用会同步移除。`,async()=>{await currentClient().deleteAsset(item);closeC();await refreshCommittedC();notify('图片和相关引用已删除');});return;}
-  if(action==='bulk-delete'){const items=S.assets.filter(x=>S.selected.has(x.id));if(!items.length)return;confirmC('永久删除选中图片',`永久删除选中的 ${items.length} 张图片？`,async()=>{await currentClient().deleteSelected(items);S.selected.clear();closeC();await refreshCommittedC();notify(`已删除 ${items.length} 张图片并同步引用`);});return;}
+  if(action==='delete-asset'){const item=S.assets.find(x=>x.id===target.dataset.id);if(!item)return;queuedConfirmationC('永久删除图片',`永久删除 ${item.name}？相关 JSON 引用会同步移除。`,client=>client.deleteAsset(item),'永久删除','asset:'+item.id);return;}
+  if(action==='bulk-delete'){const items=S.assets.filter(x=>S.selected.has(x.id));if(!items.length)return;queuedConfirmationC('永久删除选中图片',`永久删除选中的 ${items.length} 张图片？`,client=>client.deleteSelected(items),'永久删除','assets:'+items.map(x=>x.id).sort().join(','));return;}
   if(action==='new-group'){if(!S.connected)return notify('请先连接你的仓库','error');groupModal(false);return;}
   if(action==='manage-group'){if(!S.connected)return notify('请先连接你的仓库','error');manageGroupModal();return;}
-  if(action==='confirm-delete-group'){const group=target.dataset.group;if(!group)return;confirmC('永久删除分组',`永久删除分组 ${group} 及其中图片？`,async()=>{await currentClient().deleteGroup(group);S.group='';closeC();await refreshCommittedC();notify('分组已删除');});return;}
+  if(action==='confirm-delete-group'){const group=target.dataset.group;if(!group)return;const root=S.repo.assetsPath+'/'+group+'/',files=currentClient().cached?.snapshot?.entries.filter(e=>e.path.startsWith(root)).map(e=>({path:e.path,sha:e.sha}));queuedConfirmationC('永久删除分组',`永久删除分组 ${group} 及其中图片？`,client=>client.deleteGroup(group,files),'永久删除','group:'+group);return;}
 });
 document.addEventListener('click',e=>{ const sidebar=$c('#sidebar'); if(sidebar?.classList.contains('open')&&!e.target.closest('#sidebar')&&!e.target.closest('.mobile-menu')){ sidebar.classList.remove('open'); e.preventDefault(); e.stopImmediatePropagation(); } },true);
 document.addEventListener('submit',formSubmit);
@@ -817,3 +929,11 @@ function enhanceControlsC(){
 const uiObserverC=new MutationObserver(()=>{uiObserverC.disconnect();enhanceControlsC();uiObserverC.observe(document.body,{childList:true,subtree:true});});
 enhanceControlsC();uiObserverC.observe(document.body,{childList:true,subtree:true});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.library-list-row[data-action],.library-empty-row[data-action],.json-reference-row[data-action],.asset-card[data-action],.quick-asset[data-action]')){e.preventDefault();e.target.click();}});
+
+document.addEventListener('change',event=>{
+  if(event.target.dataset.action!=='manual-repository')return;
+  if(repositoryTasksPendingC()){event.target.value='';return notify('后台任务尚未完成，暂不能切换仓库','error');}
+  const repo=event.target.value!==''?S.repos[Number(event.target.value)]:null;if(!repo)return;
+  const form=$c('#repoForm');if(!form)return;
+  form.elements.owner.value=repo.owner.login;form.elements.repo.value=repo.name;form.elements.branch.value=repo.default_branch||'main';
+});

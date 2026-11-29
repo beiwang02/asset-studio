@@ -307,7 +307,7 @@ class GitHubClient {
     const cleanName = GitHubClient.name(nextName), ext = item.path.split('.').at(-1), parent = item.path.split('/').slice(0,-1).join('/'), nextPath = `${parent}/${GitHubClient.filename(cleanName, ext)}`;
     if (nextPath === item.path) return;
     await this.atomic(`图片改名：${item.name} → ${cleanName}`, async snap => {
-      const source = snap.entries.find(e => e.path === item.path); if (!source) throw new Error('原图片已经不存在，请刷新。');
+      const source = snap.entries.find(e => e.path === item.path); if (!source) throw new Error('原图片已经不存在，请刷新。'); if(item.sha&&source.sha!==item.sha)throw new Error('图片已变化，请刷新后重新确认。');
       if (snap.entries.some(e => e.path === nextPath)) throw new Error(`同名图片已存在：${nextPath.split('/').at(-1)}`);
       const changes = [{ path:nextPath, mode:'100644', type:'blob', sha:source.sha }, { path:item.path, mode:'100644', type:'blob', sha:null }];
       const nextUrl = this.raw(nextPath);
@@ -319,7 +319,7 @@ class GitHubClient {
   }
   async deleteAsset(item) {
     return this.atomic(`删除图片：${item.name}`, async snap => {
-      const source = snap.entries.find(e => e.path === item.path); if (!source) throw new Error('图片已经不存在，请刷新。');
+      const source = snap.entries.find(e => e.path === item.path); if (!source) throw new Error('图片已经不存在，请刷新。'); if(item.sha&&source.sha!==item.sha)throw new Error('图片已变化，请刷新后重新确认。');
       const changes = [{ path:item.path, mode:'100644', type:'blob', sha:null }];
       for (const doc of snap.docs) if (doc.value.icons.some(i => this.ownedPath(i.url) === item.path)) { const value = structuredClone(doc.value); value.icons = value.icons.filter(i => this.ownedPath(i.url) !== item.path); changes.push(this.jsonChange(doc, value)); }
       return changes;
@@ -329,7 +329,7 @@ class GitHubClient {
     if (!items.length) return;
     return this.atomic(`批量删除图片：${items.length} 张`, async snap => {
       const paths = new Set(items.map(i => i.path)); const changes = [];
-      for (const item of items) { if (snap.entries.some(e => e.path === item.path)) changes.push({ path:item.path, mode:'100644', type:'blob', sha:null }); }
+      for (const item of items) { const source=snap.entries.find(e=>e.path===item.path);if(!source||item.sha&&source.sha!==item.sha)throw new Error('所选图片已变化，请刷新后重新确认。');changes.push({ path:item.path, mode:'100644', type:'blob', sha:null }); }
       for (const doc of snap.docs) if (doc.value.icons.some(i => paths.has(this.ownedPath(i.url)))) { const value = structuredClone(doc.value); value.icons = value.icons.filter(i => !paths.has(this.ownedPath(i.url))); changes.push(this.jsonChange(doc, value)); }
       if(!changes.length)return [];return changes;
     });
@@ -387,9 +387,9 @@ class GitHubClient {
       return changes;
     });
   }
-  async deleteGroup(group) {
+  async deleteGroup(group, expectedFiles) {
     const root=`${this.config.assetsPath}/${GitHubClient.group(group)}/`;
-    return this.atomic(`删除图片分组：${group}`,async snap=>{const files=snap.entries.filter(e=>e.path.startsWith(root)),paths=new Set(files.map(e=>e.path)),changes=files.map(e=>({path:e.path,mode:e.mode||'100644',type:'blob',sha:null}));for(const doc of snap.docs)if(doc.value.icons.some(i=>paths.has(this.ownedPath(i.url)))){const value=structuredClone(doc.value);value.icons=value.icons.filter(i=>!paths.has(this.ownedPath(i.url)));changes.push(this.jsonChange(doc,value));}if(!changes.length)return [];return changes;});
+    return this.atomic(`删除图片分组：${group}`,async snap=>{const files=snap.entries.filter(e=>e.path.startsWith(root));if(expectedFiles&&(files.length!==expectedFiles.length||files.some(e=>!expectedFiles.some(old=>old.path===e.path&&old.sha===e.sha))))throw new Error('分组内容已变化，请刷新后重新确认删除。');const paths=new Set(files.map(e=>e.path)),changes=files.map(e=>({path:e.path,mode:e.mode||'100644',type:'blob',sha:null}));for(const doc of snap.docs)if(doc.value.icons.some(i=>paths.has(this.ownedPath(i.url)))){const value=structuredClone(doc.value);value.icons=value.icons.filter(i=>!paths.has(this.ownedPath(i.url)));changes.push(this.jsonChange(doc,value));}if(!changes.length)return [];return changes;});
   }
   async createGroup(group) {
     const name = GitHubClient.group(group), root = `${this.config.assetsPath}/${name}`, path = `${root}/.gitkeep`;
@@ -401,7 +401,7 @@ class GitHubClient {
       const doc = snap.docs.find(d => d.path === path); if (!doc) throw new Error('找不到 JSON 库。');
       const value = structuredClone(doc.value), urls = new Set(value.icons.map(i => i.url));
       added = 0; skipped = 0;
-      for (const item of items) { if (urls.has(item.url)) { skipped++; continue; } value.icons.push({ name:item.name, url:item.url }); urls.add(item.url); added++; }
+      for (const item of items) { const own=this.ownedPath(item.url);if(own&&item.sha&&!snap.entries.some(e=>e.path===own&&e.sha===item.sha))throw new Error('所选图片已变化，请刷新后重新添加引用。');if (urls.has(item.url)) { skipped++; continue; } value.icons.push({ name:item.name, url:item.url }); urls.add(item.url); added++; }
       return added ? [this.jsonChange(doc, value)] : [];
     });
     return { ...result, added, skipped };
