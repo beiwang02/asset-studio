@@ -1,0 +1,17 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert').strict,path=require('path');
+const source=fs.readFileSync(path.join(__dirname,'..','console.js'),'utf8');new vm.Script(source);
+const settings=source.slice(source.indexOf('function settingsPage()'),source.indexOf('async function loadAdminPolicy()'));
+assert(settings.includes('data-bind="repo-search"'));
+assert(settings.includes('已识别的图床仓库'));
+assert(settings.includes('compatibleRepos().filter'));
+assert(settings.includes('class="repo-quick '));
+assert(!settings.includes('<select'));
+assert(!settings.includes('S.showAllRepositories'));
+assert(!settings.includes('当前账号可访问的仓库'));
+assert(source.includes('client.findProjectRepositories(repos)'));
+assert(source.includes("if(manual)notify(candidates.length?`已识别 ${candidates.length} 个图床仓库`"));
+assert(source.includes('return S.repos.filter(r=>ids.has'));
+assert(source.includes("event.target.matches('[data-bind=\"repo-search\"]')"));
+assert(!source.includes('data-action="manual-repository"'));
+console.log('PASS repository picker: structural detection, candidate-only list, existing quick-list layout, inline search, no native select or all-repository fallback');
+process.exit(0);
