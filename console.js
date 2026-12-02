@@ -502,13 +502,7 @@ async function refreshCommittedC() {
 const repositoryTasksC=[];
 let repositoryTaskRunningC=false;
 function repositoryTasksPendingC(){return repositoryTaskRunningC||repositoryTasksC.length>0;}
-function taskStatusC(){
-  let status=$c('#repositoryTaskStatus');
-  if(!status){status=document.createElement('div');status.id='repositoryTaskStatus';status.className='toast';status.setAttribute('role','status');status.setAttribute('aria-live','polite');$c('#toastRoot').appendChild(status);}
-  const count=repositoryTasksC.length;
-  status.textContent=count?`后台任务 ${count} 项 · 完成后通知，请勿关闭或刷新页面`:'';
-  status.hidden=!count;
-}
+function taskStatusC(){}
 function enqueueRepositoryTaskC(title,run,key=''){
   if(!S.auth||!S.connected)return notify('请先连接仓库','error');
   if(pendingSubmission||S.loading)return notify('仓库正在切换，请稍候','error');
@@ -516,7 +510,7 @@ function enqueueRepositoryTaskC(title,run,key=''){
   if(modalOriginClientC&&modalOriginClientC!==currentClient())return notify('仓库已变化，请重新打开操作窗口','error');
   const task={title,run,key,client:currentClient(),account:String(S.auth.id||S.auth.login)};
   repositoryTasksC.push(task);
-  S.uploadDraft=null;closeC();taskStatusC();notify(`${title}已加入后台队列`);
+  S.uploadDraft=null;closeC();taskStatusC();
   void drainRepositoryTasksC();
 }
 async function drainRepositoryTasksC(){
@@ -554,7 +548,7 @@ function queueFormWriteC(form){
   if(id==='uploadForm'){
     const file=form.elements.file.files[0],name=value('name'),group=value('group'),library=value('library');
     if(!file||!name||!group)throw new Error('图片、名称和分组不能为空');
-    title='上传图片';key='upload:'+group+'/'+name;run=async client=>{const result=await client.upload(file,name,group,library);return `已上传“${result.name}”，并提交到 GitHub`;};
+    title='上传图片';key='upload:'+group+'/'+name;run=async client=>{const result=await client.upload(file,name,group,library);return `图片“${result.name}”已上传`;};
   }else if(id==='groupCreateForm'){
     const name=value('name');if(!name)throw new Error('分组名称不能为空');
     const draft=S.uploadDraft;
@@ -634,7 +628,7 @@ async function formSubmit(e) {
     if(form.id==='adminPolicyForm') return await saveAdminPolicy(form);
     if(form.id==='createRepoForm') return await createRepositoryFromModal(form);
     if(form.id==='repoForm') return await readRepo(form);
-    if(form.id==='uploadForm') { const group=String(form.elements.group.value||'').trim(); if(!group)return notify('当前没有图片分组，请先到图片资源页面新建分组。','error'); const result=await currentClient().upload(form.elements.file.files[0],form.elements.name.value,group,form.elements.library.value); closeC(); await refreshCommittedC(); notify(`已上传“${result.name}”，并提交到 GitHub`); return; }
+    if(form.id==='uploadForm') { const group=String(form.elements.group.value||'').trim(); if(!group)return notify('当前没有图片分组，请先到图片资源页面新建分组。','error'); const result=await currentClient().upload(form.elements.file.files[0],form.elements.name.value,group,form.elements.library.value); closeC(); await refreshCommittedC(); notify(`图片“${result.name}”已上传`); return; }
     if(form.id==='groupCreateForm') { const name=String(new FormData(form).get('name')||'').trim(); if(!name)return; const draft=S.uploadDraft; await currentClient().createGroup(name); S.uploadDraft=null; closeC(); await refreshCommittedC(); S.group=name; S.uploadDraft=null; if(draft){draft.group=name; uploadModal(draft);} else {closeC();} notify('图片分组已创建'); return; }
     if(form.id==='groupManageForm') { const name=String(new FormData(form).get('name')||'').trim(); if(!name||name===S.group){closeC();return;} await currentClient().renameGroup(S.group,name); S.group=name; closeC(); await refreshCommittedC(); notify('分组已重命名'); return; }
     if(form.id==='repoRenameForm') { const name=String(new FormData(form).get('name')||'').trim(); if(!name||name===S.repo.repo){closeC();return;} await currentClient().renameRepository(name); S.repo.repo=name; localStorage.setItem('gh-image-repo',JSON.stringify(S.repo)); closeC(); renderC(); notify('仓库已改名'); return; }
