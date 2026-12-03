@@ -65,6 +65,9 @@ body.dark .account-panel b { color:var(--ink); }
 .repo-open-icon { width:17px; height:17px; flex:0 0 17px; fill:none; stroke:#aebaff; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.8; }
 @media(hover:hover){.repo-switcher:hover .repo-open-icon { opacity:1; transform:translate(1px,-1px); }}
 .repo-quick-list { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 12px; }
+.repo-quick-scroll { flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; padding:2px 2px 8px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+.repo-quick-scroll::-webkit-scrollbar { display:none; }
+.repo-quick-scroll .repo-quick { flex:0 0 auto; white-space:nowrap; }
 .repo-quick { max-width:100%; overflow:hidden; padding:8px 10px; color:#7c89a0; border:1px solid var(--line); border-radius:8px; background:#fbfcfe; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
 .settings-grid > .settings-card:first-child > .btn { display:inline-flex; margin:2px 6px 14px 0; vertical-align:middle; }
 .settings-grid > .settings-card:first-child > form { clear:both; }
