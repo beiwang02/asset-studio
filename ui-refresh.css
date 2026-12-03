@@ -276,6 +276,10 @@ body.dark .json-workspace-create.btn-primary{color:#fff;border-color:var(--prima
 body .btn.btn-primary{color:#fff;border-color:var(--primary);background:linear-gradient(135deg,#6671fc,#5860df)}
 @media(hover:hover){body .btn.btn-primary:not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):hover{color:#fff;border-color:var(--primary);background:linear-gradient(135deg,#6671fc,#5860df)}}
 [data-feedback="primary"]:not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):active{color:#fff!important;border-color:var(--primary)!important}
+/* Repository choices use the same surface and focus colours as image selection controls. */
+body .repo-quick{color:var(--ui-selection-ink);border-color:var(--ui-small-action-line);background:var(--surface);}
+body .repo-quick.active{color:var(--ui-selection-ink);border-color:var(--ui-line-focus)!important;background:var(--ui-selection-bg)!important;}
+body.dark .repo-quick{background:var(--surface);color:var(--ui-selection-ink);}
 /* A selected repository owns its border independently of transient hover/press. */
 body .repo-quick.active{--repo-selected-bg:#fbfcfe;--repo-selected-ink:var(--primary);border-color:var(--ui-line-focus)!important;background:var(--repo-selected-bg)!important;color:var(--repo-selected-ink)!important;filter:none}
 body.dark .repo-quick.active{--repo-selected-bg:#202e47;--repo-selected-ink:var(--ui-line-focus)}
